@@ -7,6 +7,7 @@ from app.services.lease import LeaseService
 from app.services.callback import CallbackService
 from app.services.timeout import TimeoutService
 from app.services.queue import QueueService
+from app.services.reservation import ReservationService
 from app.services.retry import RetryService
 from app.services.throttle import ThrottleService
 from app.services.worker import WorkerService
@@ -29,6 +30,7 @@ SERVICES: dict[str, BaseModuleService] = {
     "callback": CallbackService(),
     "timeout": TimeoutService(),
     "queue": QueueService(),
+    "reservation": ReservationService(),
     "retry": RetryService(),
     "throttle": ThrottleService(),
     "worker": WorkerService(),

@@ -31,17 +31,34 @@ class Store:
         return sqlite3.connect(self.path, timeout=10)
 
     @contextmanager
-    def edit(self, module):
+    def edit(self, *modules):
+        """写入事务：BEGIN IMMEDIATE 串行化并发写入。
+
+        事务内通过 rows() 读到的模块会自动并入同一事务，提交时一并落库，
+        因此跨模块回写（如租约确认回写预留台账）不会丢失。嵌套 edit 直接
+        并入外层事务，由最外层统一提交。
+        """
+        if not modules:
+            raise ValueError("edit 至少需要一个模块名")
+        active = self.active.get()
+        if active is not None:
+            db, records = active
+            for module in modules:
+                if module not in records:
+                    records[module] = self.read(db, module)
+            yield
+            return
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            records = self.read(db, module)
-            token = self.active.set((db, module, records))
+            records = {module: self.read(db, module) for module in modules}
+            token = self.active.set((db, records))
             try:
                 yield
-                db.execute(
-                    "UPDATE modules SET records=? WHERE name=?",
-                    (json.dumps(records, ensure_ascii=False), module),
-                )
+                for name, rows in records.items():
+                    db.execute(
+                        "INSERT OR REPLACE INTO modules VALUES (?,?)",
+                        (name, json.dumps(rows, ensure_ascii=False)),
+                    )
             finally:
                 self.active.reset(token)
 
@@ -58,8 +75,10 @@ class Store:
     def rows(self, module):
         active = self.active.get()
         if active:
-            db, current, records = active
-            return records if module == current else self.read(db, module)
+            db, records = active
+            if module not in records:
+                records[module] = self.read(db, module)
+            return records[module]
         with closing(self.connect()) as db:
             return self.read(db, module)
 
